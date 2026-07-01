@@ -36,6 +36,38 @@ summaries) so it never breaks mid-pitch. Add `ANTHROPIC_API_KEY` to `.env` to
 switch on live Claude summaries — the badge in the top bar shows which mode
 you're in (`AI: live` vs `AI: fallback`).
 
+## Two ways to run it
+
+N-Base ships in two forms from one repo:
+
+| | Node app (`server.js` + `public/`) | Static build (`docs/`) |
+|---|---|---|
+| Runtime | Node/Express server | Browser only — no server |
+| Data/logic | On the server, polled via REST | Ported into the browser (`docs/engine.js`) |
+| Live Claude summaries | Yes (with `ANTHROPIC_API_KEY`) | No — rule-based summaries only (no server to hold a key) |
+| SLA PDF | server-side `pdfkit` | client-side `jsPDF` (CDN) |
+| Deploy target | Render / Railway / Fly / any Node host | **GitHub Pages** or any static host |
+
+The static build is a genuine port — the mock fleet, alert grouping, incident
+correlation, and WhatsApp simulation all run client-side, so it's a fully
+interactive demo you can share as a plain link. All data is mock, so nothing is
+lost except the *live* LLM call (the summaries fall back to the same rule-based
+text the Node app uses without a key).
+
+### Deploy the static build to GitHub Pages
+
+The static build lives in `docs/`. To publish it:
+
+1. Push this repo to GitHub (already done).
+2. On GitHub: **Settings → Pages → Build and deployment → Source: "Deploy from a
+   branch"**, then pick **branch `main`** and **folder `/docs`**. Save.
+3. Wait ~1 minute; your demo is live at
+   `https://<username>.github.io/<repo>/` (e.g.
+   `https://nashlim01.github.io/netops/`).
+
+To preview `docs/` locally without the Node server:
+`npx serve docs` (any static file server works).
+
 ## Layout
 
 The dashboard is split into two tabs, with a global **Demo Controls** bar above
