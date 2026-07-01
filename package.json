@@ -1,0 +1,17 @@
+{
+  "name": "n-base",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "N-Base — Multi-vendor network operations monitoring dashboard (demo prototype with mock data + LLM alert summaries)",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.68.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "pdfkit": "^0.19.1"
+  }
+}

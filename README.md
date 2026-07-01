@@ -1,0 +1,141 @@
+# N-Base — Multi-Vendor Network Operations Dashboard (Demo Prototype)
+
+A working demo prototype of a network operations monitoring dashboard for a
+networking/MSP client. It **simulates** a live multi-vendor wireless fleet
+(Aruba, Cisco, Fortinet) using mock data — there are **no live controller API
+connections** — and demonstrates the two differentiators that sell the project:
+
+1. **Smart alert grouping** — a flood of raw alerts is correlated into a small
+   number of grouped incidents (rule-based, Phase 1 logic).
+2. **LLM-generated plain-language summaries** — each incident gets a concise,
+   engineer-facing summary + a concrete suggested next step, via the Claude API.
+
+Plus two add-on features:
+
+3. **White-labelled SLA / uptime reports** — branded, downloadable PDF per
+   end-client site (uptime %, grouped incidents by severity, avg
+   time-to-resolution, SLA device coverage).
+4. **Simulated WhatsApp critical alerts** — Critical incidents push a mock
+   WhatsApp message (rendered as a phone bubble in the UI), with a configurable
+   severity threshold.
+
+Single deployable Express app. No database — in-memory state only.
+
+## Quick start
+
+```bash
+cd N-Base
+npm install
+cp .env.example .env      # optional: add ANTHROPIC_API_KEY for live AI summaries
+npm start
+# → http://localhost:3000
+```
+
+The app runs **without an API key** in fallback mode (deterministic rule-based
+summaries) so it never breaks mid-pitch. Add `ANTHROPIC_API_KEY` to `.env` to
+switch on live Claude summaries — the badge in the top bar shows which mode
+you're in (`AI: live` vs `AI: fallback`).
+
+## Layout
+
+The dashboard is split into two tabs, with a global **Demo Controls** bar above
+them (so scenarios can be triggered from either tab):
+
+- **Fleet Health** — stat cards, overall-health donut, site × vendor matrix,
+  device wall, and site drill-down.
+- **Operations** — grouped incidents (+ AI summaries), raw alert log, simulated
+  WhatsApp alerts, and SLA reports. The tab shows a badge with the active
+  incident count (red if any Critical).
+
+A WhatsApp alert's "View" link deep-links to the Operations tab and highlights
+the referenced incident.
+
+## Demo script (the "wow moment")
+
+During a live pitch, use the **Demo Controls** panel — don't rely on random
+simulation:
+
+1. **⚡ Simulate site-wide outage** — knocks 3–5 APs across vendors at one site
+   offline/flapping at once. Watch the raw alert count jump while the Incidents
+   panel shows **one** grouped "site-wide outage" incident, and the AI summary
+   hypothesizes a shared cause (uplink/switch/power) with a next step.
+2. **📶 Simulate flapping AP** — pushes repeated up/down events on one AP. The
+   raw log fills with duplicates; the incident view rolls them into **one**
+   deduped incident ("N events, deduped").
+
+Toggle **Raw Alert Log → show** to demonstrate the before/after value of
+grouping live. Triggering a site-wide outage also fires a **simulated WhatsApp
+alert** (phone bubble, lower-left) since it's a Critical incident.
+
+3. **⬇ Generate SLA Report (PDF)** — pick a site and download its branded PDF
+   report. **📅 Schedule monthly** demonstrates the (stubbed) scheduling concept.
+
+## How it works
+
+| Module | Responsibility |
+|---|---|
+| `src/mockData.js` | Generates the fleet and evolves device states over time (flaps, drops, recoveries). Also defines the canned demo scenarios. |
+| `src/grouping.js` | Rule-based incident grouping: site-level correlation, time-window flap dedup, severity bucketing. |
+| `src/llm.js` | Calls Claude (`claude-sonnet-4-6`) for the incident summary + suggested action, with a deterministic fallback. |
+| `src/slaReport.js` | Builds the (mocked) SLA dataset per site and renders the branded PDF via `pdfkit`. |
+| `src/branding.js` | Swappable white-label branding config (placeholder client logo/colors). |
+| `src/notifications.js` | Simulated WhatsApp alert builder + threshold logic (Notifier). |
+| `server.js` | Express app: simulated polling loop, REST API, canned-scenario endpoints, summary caching, report + notification endpoints. |
+| `public/` | Plain HTML/CSS/JS dashboard, polls every 5s (no build step). |
+
+### Grouping rules (Phase 1)
+
+- **Site-level grouping** — 2+ APs down/flapping/degraded at the same site
+  within a 5-minute window → one site incident (critical if 2+ offline).
+- **Time-window correlation** — repeated flap events on the same device within
+  5 minutes are rolled into one incident with an occurrence count.
+- **Severity bucketing** — critical (site-wide outage) > warning (single
+  degraded/flapping) > info (recovery).
+
+### API
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/fleet` | Fleet health summary + full device list |
+| `GET /api/alerts` | Raw alert log (the "before grouping" stream) |
+| `GET /api/incidents` | Grouped incidents (+ cached AI summaries) |
+| `POST /api/incidents/:signature/summarize` | Generate/return the AI summary for one incident |
+| `POST /api/simulate/site-outage` | Trigger a deterministic site-wide outage |
+| `POST /api/simulate/flapping` | Trigger a deterministic flapping AP |
+| `GET /api/report/:site` | Download the branded SLA PDF for a site |
+| `GET /api/report/:site/data` | Report figures as JSON (UI preview) |
+| `POST /api/report/:site/schedule` | Monthly scheduling **stub** (no real cron) |
+| `GET /api/notifications` | Recent simulated WhatsApp messages + current threshold |
+| `POST /api/settings/threshold` | Set alert threshold (`critical` / `warning` / `all`) |
+
+## SLA reports & WhatsApp alerts (add-on features)
+
+- **SLA PDF** — `src/slaReport.js` generates a one-page branded PDF with `pdfkit`.
+  Figures (uptime, monthly incident counts, MTTR) are **simulated** and seeded by
+  site name so they stay consistent across regenerations. Branding lives in
+  `src/branding.js` as a clearly-labelled placeholder — swap `companyName`,
+  `logoText`, and `colors` per end-client (or load per-client at runtime).
+  Monthly scheduling is presented in the UI but stubbed server-side.
+- **WhatsApp alerts** — mirrors EastStar ReportBot's Twilio WhatsApp delivery
+  pattern but **fully simulated** (no Twilio account/number). When a grouped
+  incident meets the configured severity threshold, `src/notifications.js` builds
+  the exact message an engineer would receive (site, what's down, link back to the
+  incident) and the UI renders it as a WhatsApp phone bubble. The threshold toggle
+  (Critical only / Critical + Warning / All) is configurable even though sending is
+  mocked. The "View" link deep-links to and highlights the incident card.
+
+## Explicitly out of scope (per brief)
+
+- Real vendor API integrations (Aruba Central, Cisco Meraki/DNA, FortiManager) — mocked only.
+- RAG / ticket-history retrieval — direct LLM summarization only.
+- Persistent database / multi-user auth — single demo instance.
+- Mobile-first design — desktop demo (the layout does degrade gracefully on narrow screens).
+
+## Notes on the Claude integration
+
+The brief specified `claude-sonnet-4-6` for the summary feature, and N-Base
+honors that. It uses the official `@anthropic-ai/sdk` rather than raw `fetch`
+(cleaner auth + error handling), reads the key from `ANTHROPIC_API_KEY`, caps
+output at 300 tokens, and asks for structured JSON (`summary` +
+`suggestedAction`) with tolerant parsing. Summaries are cached per incident
+signature so the API isn't re-hit for an unchanged incident.

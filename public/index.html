@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>N-Base — Network Operations</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">N</span>
+        <div>
+          <h1>N-Base</h1>
+          <p class="tagline">Multi-vendor network operations · live demo</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="llmBadge" class="badge badge-muted">AI: …</span>
+        <span class="live"><span class="dot"></span>LIVE <span id="pollHint"></span></span>
+      </div>
+    </header>
+
+    <main>
+      <!-- Demo controls — global so scenarios can be triggered from either tab -->
+      <section class="panel demo-panel">
+        <div class="panel-head">
+          <h2>Demo Controls</h2>
+          <span class="muted">Trigger deterministic scenarios for the pitch</span>
+        </div>
+        <div class="demo-buttons">
+          <button id="btnSiteOutage" class="btn btn-danger">⚡ Simulate site-wide outage</button>
+          <button id="btnFlapping" class="btn btn-warn">📶 Simulate flapping AP</button>
+          <span id="demoMsg" class="demo-msg"></span>
+        </div>
+      </section>
+
+      <!-- Tab navigation -->
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="fleet" role="tab">Fleet Health</button>
+        <button class="tab" data-tab="ops" role="tab">
+          Operations <span id="opsBadge" class="tab-badge hidden">0</span>
+        </button>
+      </nav>
+
+      <!-- ============ TAB 1: Fleet Health ============ -->
+      <div id="tab-fleet" class="tabpanel active">
+      <!-- Fleet health overview -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Fleet Health</h2>
+          <span id="fleetMeta" class="muted"></span>
+        </div>
+        <div id="statCards" class="stat-cards"></div>
+
+        <div class="fleet-grid">
+          <!-- Overall health donut + legend -->
+          <div class="fleet-donut-wrap">
+            <h3>Overall Health</h3>
+            <div id="healthDonut" class="donut"></div>
+            <div id="donutLegend" class="legend"></div>
+          </div>
+
+          <!-- Site × Vendor health matrix -->
+          <div class="fleet-matrix-wrap">
+            <h3>Site × Vendor Matrix <span class="muted">— online / total, colored by health</span></h3>
+            <div id="healthMatrix" class="matrix"></div>
+          </div>
+        </div>
+
+        <!-- Device wall: every AP as a tile, grouped by site -->
+        <div class="fleet-wall-wrap">
+          <div class="wall-head">
+            <h3>Device Wall <span class="muted">— every access point, live</span></h3>
+            <div class="wall-legend">
+              <span><i class="sw online"></i>online</span>
+              <span><i class="sw degraded"></i>degraded</span>
+              <span><i class="sw flapping"></i>flapping</span>
+              <span><i class="sw offline"></i>offline</span>
+            </div>
+          </div>
+          <div id="deviceWall" class="wall"></div>
+        </div>
+      </section>
+
+      <!-- Site drill-down (part of Fleet Health tab) -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Site Drill-down</h2>
+          <select id="siteSelect"></select>
+        </div>
+        <div id="siteDevices" class="device-grid"></div>
+      </section>
+      </div><!-- /tab-fleet -->
+
+      <!-- ============ TAB 2: Operations ============ -->
+      <div id="tab-ops" class="tabpanel">
+      <div class="two-col">
+        <!-- Grouped incidents -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Incidents <span id="incCount" class="pill">0</span></h2>
+            <span class="muted">grouped &amp; correlated</span>
+          </div>
+          <div id="incidents" class="incidents"></div>
+        </section>
+
+        <!-- Raw alert log (the "before" view) -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Raw Alert Log <span id="rawCount" class="pill pill-muted">0</span></h2>
+            <button id="toggleRaw" class="btn-link">show</button>
+          </div>
+          <div id="rawLog" class="raw-log hidden"></div>
+          <p id="rawCollapsedHint" class="muted small">
+            Collapsed — this is the unfiltered 1:1 alert stream. Grouping turns it
+            into the incident list on the left.
+          </p>
+        </section>
+      </div>
+
+      <!-- WhatsApp critical alerts (simulated) + SLA reports -->
+      <div class="two-col">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>WhatsApp Critical Alerts <span class="badge badge-off">simulated</span></h2>
+            <div class="threshold">
+              <label>Alert on:</label>
+              <select id="thresholdSelect">
+                <option value="critical">Critical only</option>
+                <option value="warning">Critical + Warning</option>
+                <option value="all">All</option>
+              </select>
+            </div>
+          </div>
+          <p class="muted small">
+            Mirrors EastStar ReportBot's Twilio WhatsApp delivery — send is mocked.
+            A Critical incident (incl. demo scenarios) pushes a message here.
+          </p>
+          <div class="phone">
+            <div class="phone-top">
+              <span class="wa-dot"></span> NOC On-Call · WhatsApp
+            </div>
+            <div id="waBubbles" class="wa-bubbles"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>White-Label SLA Reports</h2>
+            <select id="reportSiteSelect"></select>
+          </div>
+          <p class="muted small">
+            Branded PDF per end-client site — uptime %, grouped incidents by
+            severity, avg time-to-resolution, and SLA device coverage. Branding
+            is a swappable placeholder.
+          </p>
+          <div class="report-actions">
+            <button id="btnReport" class="btn btn-primary">⬇ Generate SLA Report (PDF)</button>
+            <button id="btnSchedule" class="btn-link">📅 Schedule monthly</button>
+          </div>
+          <div id="reportPreview" class="report-preview"></div>
+          <span id="scheduleMsg" class="demo-msg"></span>
+        </section>
+      </div>
+
+      </div><!-- /tab-ops -->
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
