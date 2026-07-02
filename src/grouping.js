@@ -16,14 +16,28 @@ const SITE_MIN_DEVICES = 2; // 2+ affected APs at a site = a site incident
 const ACTIVE_TYPES = new Set(["offline", "flapping", "degraded"]);
 
 // alerts: full raw log (newest or any order). now: Date.
-export function groupIncidents(alerts, devices, now = new Date()) {
+// infra: per-site uplink switches — when one is down, its site's incident is
+// promoted to a root-cause incident and the AP alerts become symptoms.
+export function groupIncidents(alerts, devices, now = new Date(), infra = []) {
   const nowMs = now.getTime();
   const deviceById = new Map(devices.map((d) => [d.id, d]));
+  const infraById = new Map(infra.map((i) => [i.id, i]));
+  const downInfraBySite = new Map(
+    infra.filter((i) => i.status !== "online").map((i) => [i.site, i]),
+  );
 
   // Only consider recent, active (non-recovery) alerts for incident formation.
-  const recent = alerts.filter(
-    (a) => ACTIVE_TYPES.has(a.type) && nowMs - new Date(a.ts).getTime() <= SITE_WINDOW_MS,
-  );
+  // Exception: while a site's uplink is down, keep that site's alerts live past
+  // the window — the outage is ongoing even if the alerts have aged.
+  // Alerts for devices that have since RECOVERED are dropped: an incident
+  // should reflect what is broken now, not what blipped earlier.
+  const recent = alerts.filter((a) => {
+    if (!ACTIVE_TYPES.has(a.type)) return false;
+    const inWindow = nowMs - new Date(a.ts).getTime() <= SITE_WINDOW_MS;
+    if (!inWindow && !downInfraBySite.has(a.site)) return false;
+    const current = (deviceById.get(a.deviceId) || infraById.get(a.deviceId))?.status;
+    return current !== "online";
+  });
 
   // Bucket recent alerts by site.
   const bySite = new Map();
@@ -37,7 +51,12 @@ export function groupIncidents(alerts, devices, now = new Date()) {
   for (const [site, siteAlerts] of bySite) {
     const affectedDevices = new Set(siteAlerts.map((a) => a.deviceId));
 
-    if (affectedDevices.size >= SITE_MIN_DEVICES) {
+    if (downInfraBySite.has(site)) {
+      // RULE 0 — root-cause incident: the uplink is the cause, APs are symptoms.
+      incidents.push(
+        buildRootCauseIncident(site, downInfraBySite.get(site), siteAlerts, deviceById),
+      );
+    } else if (affectedDevices.size >= SITE_MIN_DEVICES) {
       // RULE 1 — site-level incident: one card for the whole site.
       incidents.push(buildSiteIncident(site, siteAlerts, deviceById, nowMs));
     } else {
@@ -58,6 +77,43 @@ export function groupIncidents(alerts, devices, now = new Date()) {
   );
 
   return incidents;
+}
+
+// Root-cause incident: one card where the uplink switch is the CAUSE and the
+// AP alerts at the site are nested as SYMPTOMS — instead of N peer alerts.
+function buildRootCauseIncident(site, sw, siteAlerts, deviceById) {
+  const apAlerts = siteAlerts.filter((a) => !a.infra);
+  const symptoms = [...new Set(apAlerts.map((a) => a.deviceId))].map((id) => {
+    const d = deviceById.get(id);
+    const last = apAlerts.filter((a) => a.deviceId === id).at(-1);
+    return {
+      id,
+      name: d?.name || last.deviceName,
+      vendor: d?.vendor || last.vendor,
+      status: d?.status || last.type,
+    };
+  });
+  const vendors = [...new Set(symptoms.map((d) => d.vendor))];
+  const ts = siteAlerts.map((a) => new Date(a.ts).getTime());
+
+  return {
+    id: `inc-site-${slug(site)}`,
+    kind: "site",
+    site,
+    severity: "critical",
+    title: `Uplink failure at ${site} — ${symptoms.length} APs impacted`,
+    rootCause: { id: sw.id, name: sw.name, type: sw.type, vendor: sw.vendor },
+    devices: symptoms,
+    vendors,
+    deviceCount: symptoms.length,
+    alertCount: siteAlerts.length,
+    rawAlerts: siteAlerts,
+    firstSeen: new Date(Math.min(...ts)).toISOString(),
+    lastSeen: new Date(Math.max(...ts)).toISOString(),
+    pattern:
+      `Uplink switch ${sw.name} is down; ${symptoms.length} downstream APs ` +
+      `(${vendors.join(", ")}) unreachable as a consequence — symptoms, not independent failures.`,
+  };
 }
 
 function buildSiteIncident(site, siteAlerts, deviceById, nowMs) {
@@ -143,7 +199,8 @@ export function incidentSignature(incident) {
     .map((d) => `${d.id}:${d.status}`)
     .sort()
     .join("|");
-  return `${incident.id}::${incident.severity}::${devs}`;
+  const rc = incident.rootCause ? `rc-${incident.rootCause.id}::` : "";
+  return `${incident.id}::${rc}${incident.severity}::${devs}`;
 }
 
 export { SITE_WINDOW_MS, DEVICE_WINDOW_MS };

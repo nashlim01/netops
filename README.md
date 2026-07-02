@@ -5,8 +5,11 @@ networking/MSP client. It **simulates** a live multi-vendor wireless fleet
 (Aruba, Cisco, Fortinet) using mock data — there are **no live controller API
 connections** — and demonstrates the two differentiators that sell the project:
 
-1. **Smart alert grouping** — a flood of raw alerts is correlated into a small
-   number of grouped incidents (rule-based, Phase 1 logic).
+1. **Smart alert grouping with root-cause correlation** — a flood of raw alerts
+   is correlated into a small number of grouped incidents (rule-based, Phase 1
+   logic). Each site has a mock uplink switch as a dependency layer: when it
+   fails, the dashboard raises **one root-cause incident** ("uplink down") with
+   the AP alarms nested as suppressed symptoms — instead of N peer alerts.
 2. **LLM-generated plain-language summaries** — each incident gets a concise,
    engineer-facing summary + a concrete suggested next step, via the Claude API.
 
@@ -94,13 +97,19 @@ simulation:
 2. **📶 Simulate flapping AP** — pushes repeated up/down events on one AP. The
    raw log fills with duplicates; the incident view rolls them into **one**
    deduped incident ("N events, deduped").
+3. **🔌 Simulate uplink failure** — the strongest moment. Kills a site's uplink
+   switch: every AP behind it drops, the raw log floods, but the Incidents panel
+   shows **one critical root-cause incident** — "Uplink failure at Site X" with a
+   ROOT CAUSE badge on the switch and all AP alarms nested as suppressed
+   symptoms. The AI summary tells the engineer to restore the switch and *not*
+   dispatch on the APs. The button then flips to **🔧 Restore uplink** — click it
+   to bring the site back and watch the incident clear.
+4. **⬇ Generate SLA Report (PDF)** — pick a site and download its branded PDF
+   report. **📅 Schedule monthly** demonstrates the (stubbed) scheduling concept.
 
 Toggle **Raw Alert Log → show** to demonstrate the before/after value of
-grouping live. Triggering a site-wide outage also fires a **simulated WhatsApp
-alert** (phone bubble, lower-left) since it's a Critical incident.
-
-3. **⬇ Generate SLA Report (PDF)** — pick a site and download its branded PDF
-   report. **📅 Schedule monthly** demonstrates the (stubbed) scheduling concept.
+grouping live. Critical incidents (site outage, uplink failure) also fire a
+**simulated WhatsApp alert** (phone bubble) that leads with the root cause.
 
 ## How it works
 
@@ -117,6 +126,12 @@ alert** (phone bubble, lower-left) since it's a Critical incident.
 
 ### Grouping rules (Phase 1)
 
+- **Root-cause correlation** — each site has a mock uplink switch (`*-SW-01`)
+  as a dependency layer. While it's down: the site's incident is promoted to a
+  single critical root-cause incident (APs = symptoms), downstream APs are
+  frozen (they can't "recover" behind a dead uplink), and the incident persists
+  past the correlation window until the uplink is restored. Alerts for devices
+  that have since recovered no longer form incidents.
 - **Site-level grouping** — 2+ APs down/flapping/degraded at the same site
   within a 5-minute window → one site incident (critical if 2+ offline).
 - **Time-window correlation** — repeated flap events on the same device within

@@ -11,6 +11,8 @@ import {
   evolveFleet,
   scenarioSiteOutage,
   scenarioFlappingDevice,
+  scenarioUplinkFailure,
+  infraAlert,
   VENDORS,
 } from "./src/mockData.js";
 import { groupIncidents, incidentSignature } from "./src/grouping.js";
@@ -41,7 +43,7 @@ function recordAlerts(alerts) {
 
 // Current grouped incidents, each tagged with its stable signature.
 function currentIncidents() {
-  return groupIncidents(alertLog, state.devices).map((inc) => ({
+  return groupIncidents(alertLog, state.devices, new Date(), state.infra).map((inc) => ({
     ...inc,
     signature: incidentSignature(inc),
   }));
@@ -53,7 +55,9 @@ const baseUrl = () => `http://localhost:${PORT}`;
 function tick({ onlyForced = false } = {}) {
   const forced = pendingForced;
   pendingForced = [];
-  const alerts = evolveFleet(state, { forced, onlyForced });
+  // Sites with a dead uplink are frozen: their APs can't recover on their own.
+  const lockedSites = state.infra.filter((i) => i.status !== "online").map((i) => i.site);
+  const alerts = evolveFleet(state, { forced, onlyForced, lockedSites });
   recordAlerts(alerts);
   // After each poll, fire simulated WhatsApp alerts for any new incidents
   // that meet the configured severity threshold.
@@ -90,6 +94,7 @@ app.get("/api/fleet", (req, res) => {
     sites: state.sites,
     summary: fleetSummary(),
     devices: state.devices,
+    infra: state.infra,
   });
 });
 
@@ -218,6 +223,39 @@ app.post("/api/simulate/flapping", (req, res) => {
     tick({ onlyForced: true });
   }
   res.json({ triggered: "flapping", site: scenario.site, deviceId: scenario.deviceId });
+});
+
+// Root-cause demo: kill (or restore) a site's uplink switch. Toggle semantics —
+// if any uplink is currently down, this restores it; otherwise it fails one.
+app.post("/api/simulate/uplink-failure", (req, res) => {
+  const downSwitch = state.infra.find((i) => i.status !== "online");
+
+  if (downSwitch) {
+    // Restore: switch back online + all its APs recover (generates recovery alerts).
+    recordAlerts([infraAlert(downSwitch, "online")]);
+    pendingForced = state.devices
+      .filter((d) => d.site === downSwitch.site)
+      .map((d) => ({ deviceId: d.id, status: "online" }));
+    tick({ onlyForced: true });
+    return res.json({
+      triggered: "uplink-restore",
+      site: downSwitch.site,
+      switch: downSwitch.name,
+    });
+  }
+
+  const { site } = req.body || {};
+  const scenario = scenarioUplinkFailure(state, site);
+  const sw = state.infra.find((i) => i.id === scenario.switchId);
+  recordAlerts([infraAlert(sw, "offline")]);
+  pendingForced = scenario.forced;
+  tick({ onlyForced: true });
+  res.json({
+    triggered: "uplink-failure",
+    site: scenario.site,
+    switch: sw.name,
+    affectedCount: scenario.forced.length,
+  });
 });
 
 app.listen(PORT, () => {

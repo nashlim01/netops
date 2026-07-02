@@ -17,6 +17,9 @@ export const THRESHOLDS = {
 const SEV_EMOJI = { critical: "🔴", warning: "🟠", info: "🔵" };
 
 function whatDown(incident) {
+  if (incident.rootCause) {
+    return `Root cause: uplink ${incident.rootCause.name} down — ${incident.deviceCount} APs offline as symptoms.`;
+  }
   if (incident.kind === "site") {
     const offline = incident.devices.filter((d) => d.status === "offline").length;
     const vendors = incident.vendors.join(", ");

@@ -25,6 +25,15 @@ function toIncidentData(incident) {
     site: incident.site,
     scope: incident.kind === "site" ? "site-wide" : "single-device",
     severity: incident.severity,
+    // When the platform has already correlated a causal device, hand the model
+    // the chain explicitly so the summary confirms it rather than guessing.
+    rootCause: incident.rootCause
+      ? {
+          device: incident.rootCause.name,
+          type: incident.rootCause.type,
+          note: "identified by dependency correlation — downstream APs are symptoms",
+        }
+      : null,
     affectedDevices: incident.devices.map((d) => ({
       name: d.name,
       vendor: d.vendor,
@@ -45,7 +54,8 @@ const PROMPT = (incidentData) =>
   `(1) a 1-2 sentence plain-language summary of what is happening and the most likely root cause, and\n` +
   `(2) one concrete suggested troubleshooting step.\n` +
   `Be concise and technical, not generic. When many APs at one site fail together, prefer a shared-cause hypothesis ` +
-  `(uplink, switch, PoE, power) over individual AP failure.\n\n` +
+  `(uplink, switch, PoE, power) over individual AP failure. If rootCause is present, the platform has already ` +
+  `correlated the causal device — confirm it, and target the suggested step at restoring that device, not the APs.\n\n` +
   `Respond as JSON with exactly these keys: {"summary": string, "suggestedAction": string}.\n\n` +
   `Incident data: ${JSON.stringify(incidentData)}`;
 
@@ -102,6 +112,16 @@ function extractJson(text) {
 
 // Deterministic engineer-facing summary when the API isn't available.
 function fallbackSummary(incident) {
+  if (incident.rootCause) {
+    const sw = incident.rootCause;
+    const summary =
+      `${sw.name} (uplink switch) at ${incident.site} is down, taking ${incident.deviceCount} ` +
+      `downstream APs with it. The AP alarms are symptoms of the uplink failure, not independent faults.`;
+    const suggestedAction =
+      `Restore ${sw.name} first — check its power and upstream connectivity. ` +
+      `The ${incident.deviceCount} AP alarms should clear on their own once the uplink is back; don't dispatch on them.`;
+    return { summary, suggestedAction };
+  }
   if (incident.kind === "site") {
     const vendors = incident.vendors.join(", ");
     const offline = incident.devices.filter((d) => d.status === "offline").length;

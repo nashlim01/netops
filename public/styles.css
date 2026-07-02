@@ -172,6 +172,8 @@ main { padding: 20px 24px 60px; max-width: 1280px; margin: 0 auto; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-danger { background: var(--offline); }
 .btn-warn { background: var(--flapping); color: #1a1206; }
+.btn-uplink { background: var(--degraded); color: #1c1030; }
+.btn-uplink.restore { background: var(--online); color: #06251a; }
 .btn-link { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; }
 .demo-msg { font-size: 12px; color: var(--online); font-weight: 600; }
 
@@ -204,6 +206,36 @@ main { padding: 20px 24px 60px; max-width: 1280px; margin: 0 auto; }
 .vendor-Aruba { background: #f5a623; }
 .vendor-Cisco { background: #4f8cff; }
 .vendor-Fortinet { background: #2fbf71; }
+
+/* Root-cause correlation card */
+.rootcause {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: rgba(239,77,77,0.08);
+  border: 1px solid rgba(239,77,77,0.35);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.rc-badge {
+  background: var(--offline); color: #fff;
+  font-size: 10px; font-weight: 800; letter-spacing: 0.6px;
+  padding: 3px 8px; border-radius: 5px; white-space: nowrap;
+}
+.rootcause b { color: var(--text); }
+.rc-sub { color: var(--muted); font-size: 11.5px; }
+.symptoms-label {
+  font-size: 10px; color: var(--muted); text-transform: uppercase;
+  letter-spacing: 0.5px; margin-bottom: 5px;
+}
+
+/* Uplink switch chip in device-wall site header */
+.sw-chip {
+  font-size: 10.5px; font-weight: 700; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  padding: 2px 8px; border-radius: 5px; display: inline-flex; align-items: center; gap: 5px;
+}
+.sw-chip.online { background: rgba(47,191,113,0.14); color: var(--online); }
+.sw-chip.offline { background: rgba(239,77,77,0.18); color: var(--offline); animation: tileflap 1s steps(2) infinite; }
 
 .ai-box { background: #0e1320; border: 1px solid var(--border); border-radius: 8px; padding: 11px; margin-top: 6px; }
 .ai-box .ai-head { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 7px; }

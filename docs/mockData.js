@@ -42,23 +42,35 @@ function pickWeighted(weights) {
   return Object.keys(weights)[0];
 }
 
-// Vendor-flavored device naming so the UI reads like a real mixed fleet.
-function deviceName(vendor, site, idx) {
-  const siteCode = site
+function siteCode(site) {
+  return site
     .split(" ")
     .map((w) => w[0])
     .join("")
     .toUpperCase();
+}
+
+// Vendor-flavored device naming so the UI reads like a real mixed fleet.
+function deviceName(vendor, site, idx) {
   const prefixes = { Aruba: "AP", Cisco: "CAP", Fortinet: "FAP" };
-  return `${siteCode}-${prefixes[vendor]}-${idx.toString().padStart(2, "0")}`;
+  return `${siteCode(site)}-${prefixes[vendor]}-${idx.toString().padStart(2, "0")}`;
 }
 
 export function createFleet() {
   const devices = [];
+  const infra = []; // per-site uplink switches — the dependency layer APs hang off
   // 5–7 sites, each with 3–6 APs per vendor.
   const activeSites = SITES.slice(0, randInt(5, SITES.length));
 
   for (const site of activeSites) {
+    infra.push({
+      id: nextId("sw"),
+      name: `${siteCode(site)}-SW-01`,
+      type: "switch",
+      vendor: VENDORS[randInt(0, VENDORS.length - 1)],
+      site,
+      status: "online",
+    });
     for (const vendor of VENDORS) {
       const count = randInt(3, 6);
       for (let i = 1; i <= count; i++) {
@@ -76,7 +88,7 @@ export function createFleet() {
       }
     }
   }
-  return { devices, sites: activeSites };
+  return { devices, infra, sites: activeSites };
 }
 
 // A single tick of "polling": let devices drift, record any change as a raw alert.
@@ -84,11 +96,14 @@ export function createFleet() {
 // `onlyForced` skips random drift entirely and only applies the forced
 // overrides — used by the rapid flap micro-ticks so they don't perturb the
 // rest of the fleet.
-export function evolveFleet(state, { forced = [], onlyForced = false } = {}) {
+// `lockedSites` are sites whose uplink switch is down: their APs are frozen
+// (no drift, no spontaneous recovery) until the uplink is restored.
+export function evolveFleet(state, { forced = [], onlyForced = false, lockedSites = [] } = {}) {
   const now = new Date();
   const newAlerts = [];
 
   const forcedById = new Map(forced.map((f) => [f.deviceId, f]));
+  const locked = new Set(lockedSites);
 
   for (const dev of state.devices) {
     const prev = dev.status;
@@ -96,7 +111,7 @@ export function evolveFleet(state, { forced = [], onlyForced = false } = {}) {
 
     if (forcedById.has(dev.id)) {
       next = forcedById.get(dev.id).status;
-    } else if (!onlyForced) {
+    } else if (!onlyForced && !locked.has(dev.site)) {
       // Only ~30% of devices are even considered each tick → calmer fleet.
       if (Math.random() < 0.3) {
         next = pickWeighted(DRIFT_WEIGHTS[prev] || DRIFT_WEIGHTS.online);
@@ -200,6 +215,46 @@ export function scenarioFlappingDevice(state, deviceId) {
     site: dev.site,
     deviceId: dev.id,
     forced: [{ deviceId: dev.id, status: "flapping" }],
+  };
+}
+
+// Kill a site's uplink switch → every AP behind it drops as a SYMPTOM. This is
+// the root-cause correlation demo: many raw alerts, one causal incident.
+export function scenarioUplinkFailure(state, siteName) {
+  const site = siteName || pickRandom(state.sites);
+  const sw = state.infra.find((i) => i.site === site);
+  const aps = state.devices.filter((d) => d.site === site);
+  return {
+    site,
+    switchId: sw.id,
+    // Most APs drop hard; a couple flap as they lose/regain the dead uplink.
+    forced: aps.map((d, i) => ({
+      deviceId: d.id,
+      status: i % 4 === 3 ? "flapping" : "offline",
+    })),
+  };
+}
+
+// State transition + raw alert for an infra device (uplink switch).
+export function infraAlert(sw, next, now = new Date()) {
+  const prev = sw.status;
+  sw.status = next;
+  return {
+    id: nextId("alert"),
+    ts: now.toISOString(),
+    deviceId: sw.id,
+    deviceName: sw.name,
+    vendor: sw.vendor,
+    site: sw.site,
+    type: next,
+    transition: `${prev} → ${next}`,
+    severity: next === "offline" ? "critical" : "info",
+    infra: true,
+    infraType: sw.type,
+    message:
+      next === "offline"
+        ? `${sw.name} (uplink switch) stopped responding at ${sw.site}`
+        : `${sw.name} (uplink switch) recovered at ${sw.site}`,
   };
 }
 

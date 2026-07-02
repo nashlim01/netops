@@ -6,6 +6,16 @@
 // when no ANTHROPIC_API_KEY is set — see src/llm.js `fallbackSummary`.
 
 export function fallbackSummary(incident) {
+  if (incident.rootCause) {
+    const sw = incident.rootCause;
+    const summary =
+      `${sw.name} (uplink switch) at ${incident.site} is down, taking ${incident.deviceCount} ` +
+      `downstream APs with it. The AP alarms are symptoms of the uplink failure, not independent faults.`;
+    const suggestedAction =
+      `Restore ${sw.name} first — check its power and upstream connectivity. ` +
+      `The ${incident.deviceCount} AP alarms should clear on their own once the uplink is back; don't dispatch on them.`;
+    return { summary, suggestedAction };
+  }
   if (incident.kind === "site") {
     const vendors = incident.vendors.join(", ");
     const offline = incident.devices.filter((d) => d.status === "offline").length;

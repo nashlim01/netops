@@ -42,6 +42,14 @@ function renderFleet(data) {
   renderMatrix(data);
   renderDeviceWall(data);
 
+  // Uplink demo button doubles as the restore control while a switch is down.
+  const downSw = (data.infra || []).find((i) => i.status !== "online");
+  const upBtn = $("#btnUplink");
+  upBtn.classList.toggle("restore", !!downSw);
+  upBtn.textContent = downSw
+    ? `🔧 Restore uplink (${downSw.name})`
+    : "🔌 Simulate uplink failure";
+
   // Site drill-down selector
   const sel = $("#siteSelect");
   if (sel.options.length !== data.sites.length) {
@@ -158,6 +166,11 @@ function renderDeviceWall(data) {
     .map((site) => {
       const list = (bySite[site] || []).slice().sort((a, b) => a.name.localeCompare(b.name));
       const bad = list.filter((d) => d.status !== "online").length;
+      const sw = (data.infra || []).find((i) => i.site === site);
+      const swChip = sw
+        ? `<span class="sw-chip ${sw.status === "online" ? "online" : "offline"}"
+             title="uplink switch">⬡ ${sw.name}${sw.status !== "online" ? " · UPLINK DOWN" : ""}</span>`
+        : "";
       const tiles = list
         .map(
           (d) =>
@@ -167,7 +180,7 @@ function renderDeviceWall(data) {
       return `
       <div class="wall-site">
         <div class="wall-site-head">
-          <span class="wall-site-name">${site}</span>
+          <span class="wall-site-name">${site} ${swChip}</span>
           <span class="wall-site-meta">${list.length - bad}/${list.length} up${bad ? ` · <b style="color:var(--offline)">${bad} affected</b>` : ""}</span>
         </div>
         <div class="wall-tiles">${tiles}</div>
@@ -239,6 +252,16 @@ function renderIncidents(data) {
              ${summarizing.has(inc.signature) ? "Generating…" : "✦ Generate AI summary"}
            </button>`;
 
+      const rootCause = inc.rootCause
+        ? `
+        <div class="rootcause">
+          <span class="rc-badge">ROOT CAUSE</span>
+          <span><b>${escapeHtml(inc.rootCause.name)}</b> (uplink switch) down —
+            ${inc.deviceCount} AP alarms correlated as symptoms</span>
+        </div>
+        <div class="symptoms-label">Symptom devices (suppressed from alerting):</div>`
+        : "";
+
       return `
       <div class="incident ${inc.severity}" id="${inc.signature}">
         <div class="incident-top">
@@ -246,10 +269,11 @@ function renderIncidents(data) {
           <span class="sev ${inc.severity}">${inc.severity}</span>
         </div>
         <div class="incident-meta">
-          ${inc.kind === "site" ? "Site incident" : "Device incident"} ·
+          ${inc.rootCause ? "Root-cause incident" : inc.kind === "site" ? "Site incident" : "Device incident"} ·
           ${inc.alertCount} raw alert(s) grouped · ${inc.vendors.join(", ")} ·
           first ${fmtAgo(inc.firstSeen)}
         </div>
+        ${rootCause}
         <div class="incident-devices">${devices}</div>
         ${ai}
       </div>`;
@@ -379,6 +403,15 @@ $("#btnSiteOutage").addEventListener("click", async () => {
 $("#btnFlapping").addEventListener("click", async () => {
   const res = await postJSON("/api/simulate/flapping");
   flash(`Triggered flapping AP at ${res.site}`);
+  refreshAll();
+});
+$("#btnUplink").addEventListener("click", async () => {
+  const res = await postJSON("/api/simulate/uplink-failure");
+  flash(
+    res.triggered === "uplink-restore"
+      ? `Restored uplink ${res.switch} at ${res.site} — APs recovering`
+      : `Uplink ${res.switch} failed at ${res.site} — ${res.affectedCount} APs dropping as symptoms`,
+  );
   refreshAll();
 });
 $("#toggleRaw").addEventListener("click", () => {
